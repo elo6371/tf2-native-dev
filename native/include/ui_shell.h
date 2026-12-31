@@ -335,6 +335,7 @@ struct UiShellFullscreenOverlayInput {
   int clientH = 720;
   bool hudVisible = true;
   bool broadcastActive = false;
+  bool showKillfeed = true;
   std::int32_t playbackTick = 0;
   std::int32_t totalPlaybackTicks = 0;
   double tickRate = 66.6667;
@@ -440,7 +441,8 @@ struct MedicHealTargetHudState {
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
     bool showNumbers = true, bool thirdPerson = false,
-    const MedicHealTargetHudState* healTarget = nullptr);
+    const MedicHealTargetHudState* healTarget = nullptr,
+    bool showHealth = true, bool showAmmo = true, bool showCenterName = true);
 
 void appendUiShellControlPoints(std::vector<UiShellOverlayShape>& shapes,
     const std::vector<UiShellControlPoint>& points, int width, int height, float bottom);

@@ -1572,7 +1572,8 @@ UiShellFullscreenHit hitTestUiShellFullscreenBar(
 
 void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     const RECT& viewport, const PlaybackHudState& vitals, const std::string& observedName,
-    bool showNumbers, bool thirdPerson, const MedicHealTargetHudState* healTarget) {
+    bool showNumbers, bool thirdPerson, const MedicHealTargetHudState* healTarget,
+    bool showHealth, bool showAmmo, bool showCenterName) {
   const float width = static_cast<float>(viewport.right - viewport.left);
   const float height = static_cast<float>(viewport.bottom - viewport.top);
   if (width <= 0 || height <= 0) return;
@@ -1585,16 +1586,16 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
     pushOverlayText(shapes, x, top, px, value, 1, 1, 1, 1,
       align, maxWidth, UiShellOverlayFont::UiBold);
   };
-  if (showNumbers && vitals.healthKnown) {
+  if (showNumbers && showHealth && vitals.healthKnown) {
     draw(viewport.left + width * 0.29f, y, numberPx, std::to_string(vitals.health),
       UiShellOverlayAlign::Center, width * 0.22f);
   }
   const float ammoX = viewport.left + width * 0.7f;
-  if (showNumbers && vitals.clipKnown && vitals.clip >= 0) {
+  if (showNumbers && showAmmo && vitals.clipKnown && vitals.clip >= 0) {
     draw(ammoX, y, numberPx, std::to_string(vitals.clip),
       UiShellOverlayAlign::Right, width * 0.15f);
   }
-  if (showNumbers && vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0) {
+  if (showNumbers && showAmmo && vitals.reserveAmmoKnown && vitals.reserveAmmo >= 0) {
     const bool hasClip = vitals.clipKnown && vitals.clip >= 0;
     draw(ammoX + (hasClip ? 5.0f : 0.0f), y + (hasClip ? numberPx * 0.37f : 0.0f),
       hasClip ? numberPx * 0.56f : numberPx, std::to_string(vitals.reserveAmmo),
@@ -1602,9 +1603,12 @@ void appendUiShellPlayerVitals(std::vector<UiShellOverlayShape>& shapes,
   }
   const float nameY = viewport.top + height * (thirdPerson ? 0.77f : 0.58f);
   const float namePx = std::clamp(height * 0.032f, 15.0f, 32.0f);
-  draw(viewport.left + width * 0.5f, nameY, namePx, observedName,
-    UiShellOverlayAlign::Center, width * 0.45f);
-  float nextY = nameY + namePx * (thirdPerson ? 1.15f : 1.22f);
+  float nextY = nameY;
+  if (showCenterName && !observedName.empty()) {
+    draw(viewport.left + width * 0.5f, nameY, namePx, observedName,
+      UiShellOverlayAlign::Center, width * 0.45f);
+    nextY = nameY + namePx * (thirdPerson ? 1.15f : 1.22f);
+  }
   if (showNumbers && vitals.uberKnown) {
     const int uberPct = std::clamp(static_cast<int>(std::lround(vitals.uberCharge * 100.0f)), 0, 100);
     const float uberPx = std::clamp(height * 0.030f, 15.0f, 30.0f);
@@ -1882,7 +1886,7 @@ UiShellFullscreenOverlayDraw composeUiShellFullscreenOverlay(
   }
 
   // 2. Top-right killfeed (up to 6 recent kills, 6s/10s TTL, VPK icons, crit glow).
-  if (input.timeline) {
+  if (input.timeline && input.showKillfeed) {
     const auto rows = buildUiShellKillfeedRows(*input.timeline, input.playbackTick, rate,
         input.observedEntity, input.recorderEntity, input.modTextures);
     draw.killfeedCount = rows.size();

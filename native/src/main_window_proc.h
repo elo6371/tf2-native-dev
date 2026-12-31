@@ -1554,7 +1554,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         && (GetKeyState(VK_CONTROL) & 0x8000) != 0
         && (GetKeyState(VK_SHIFT) & 0x8000) != 0
         && (windowFullscreen() || g_d2dRuntime.stage() == tf2::native::ShellStage::Workspace)) {
-      if ((lParam & (1u << 30)) == 0u) g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
+      if ((lParam & (1u << 30)) == 0u) {
+        if (windowFullscreen() && g_renderer) {
+          auto s = g_renderer->settings();
+          s.fullscreenBroadcastHud = !s.fullscreenBroadcastHud;
+          g_renderer->setSettings(s);
+          if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
+            auto updated = *ctx->persistent;
+            updated.render.fullscreenBroadcastHud = s.fullscreenBroadcastHud;
+            updated.fullscreenBroadcastHudGiven = true;
+            if (tf2::native::saveSettings(updated)) *ctx->persistent = std::move(updated);
+          }
+        } else {
+          g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
+        }
+      }
       return 0;
     }
     // 6s / HL review hotkeys:
@@ -1901,7 +1915,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
           } else if (action == "hud.reset") {
             hudResetToDefault(window);
           } else if (action == "hud.broadcast") {
-            g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
+            if (windowFullscreen() && g_renderer) {
+              auto s = g_renderer->settings();
+              s.fullscreenBroadcastHud = !s.fullscreenBroadcastHud;
+              g_renderer->setSettings(s);
+              if (auto* ctx = tf2::native::boundSettingsPanelContext(); ctx && ctx->persistent) {
+                auto updated = *ctx->persistent;
+                updated.render.fullscreenBroadcastHud = s.fullscreenBroadcastHud;
+                updated.fullscreenBroadcastHudGiven = true;
+                if (tf2::native::saveSettings(updated)) *ctx->persistent = std::move(updated);
+              }
+            } else {
+              g_d2dBroadcastEnabled = !g_d2dBroadcastEnabled;
+            }
           } else if (action == "hud.overview") {
             tf2::native::mapOverviewToggle();
             traceFmt("overview: toggle open=%d source=key",

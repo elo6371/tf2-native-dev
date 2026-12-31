@@ -223,6 +223,12 @@ struct RenderSettings {
   bool explosionEffects = true;
   // Translucent team-colored 146 HU blast-radius spheres around active stickybombs.
   bool stickyBlastRadius = false;
+  // Granular HUD element visibility and independent fullscreen broadcast HUD toggle.
+  bool hudShowHealth = true;
+  bool hudShowAmmo = true;
+  bool hudShowCenterName = true;
+  bool hudShowKillfeed = true;
+  bool fullscreenBroadcastHud = true;
   // How long a trail outlives the projectile that drew it, at the demo's own tick
   // rate. 500 ms is about 33 ticks at 66.66 tick, which is the contract's
   // kOverlayDefaultLingerTicks. Kept in milliseconds because that is what a user

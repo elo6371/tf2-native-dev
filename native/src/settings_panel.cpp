@@ -1856,7 +1856,7 @@ bool isSettingsPanelOpenHotkey(WPARAM wParam, LPARAM lParam) {
 namespace {
 
 constexpr float kDispDipW = 680.0f;
-constexpr float kDispDipH = 524.0f;
+constexpr float kDispDipH = 598.0f;
 constexpr UINT_PTR kDispSavedTimerId = 1u;
 
 constexpr int kDispClose = 4600;
@@ -1890,6 +1890,11 @@ constexpr int kDispCosmetics = 4652;
 constexpr int kDispHalloweenCosmetics = 4653;
 constexpr int kDispSky3d = 4654;
 constexpr int kDispRagdolls = 4655;
+constexpr int kDispHudHealth = 4656;
+constexpr int kDispHudAmmo = 4657;
+constexpr int kDispHudName = 4658;
+constexpr int kDispHudKillfeed = 4659;
+constexpr int kDispFsBroadcast = 4661;
 
 constexpr int kDispResetDefaults = 4660;
 
@@ -1908,6 +1913,11 @@ struct DisplayPanelState {
   bool halloweenCosmetics = true;
   bool sky3d = true;
   bool ragdolls = true;
+  bool hudShowHealth = true;
+  bool hudShowAmmo = true;
+  bool hudShowCenterName = true;
+  bool hudShowKillfeed = true;
+  bool fsBroadcastHud = true;
   bool extendedTaunts = true;
   bool tauntAuto3P = false;
   bool vsync = false;
@@ -1939,6 +1949,11 @@ struct DispRenderView {
   bool halloweenCosmetics = true;
   bool sky3d = true;
   bool ragdolls = true;
+  bool hudShowHealth = true;
+  bool hudShowAmmo = true;
+  bool hudShowCenterName = true;
+  bool hudShowKillfeed = true;
+  bool fsBroadcastHud = true;
   bool extendedTaunts = true;
   bool tauntAuto3P = false;
   bool vsync = false;
@@ -2027,8 +2042,16 @@ void buildDisplayPanelHitItems(std::vector<DispHitItem>& items, bool povLodLocke
     const float t = 373.0f + static_cast<float>(row) * 29.0f;
     add(sceneIds[i], l, t, l + 143.0f, t + 27.0f);
   }
+  // Bottom HUD Elements & Fullscreen Spectate card (5 chips)
+  const int hudIds[5] = {
+    kDispHudHealth, kDispHudAmmo, kDispHudName, kDispHudKillfeed, kDispFsBroadcast
+  };
+  for (int i = 0; i < 5; ++i) {
+    const float l = 26.0f + static_cast<float>(i) * 127.0f;
+    add(hudIds[i], l, 505.0f, l + 120.0f, 532.0f);
+  }
   // Footer reset button
-  add(kDispResetDefaults, 574.0f, 488.0f, 664.0f, 514.0f);
+  add(kDispResetDefaults, 574.0f, 562.0f, 664.0f, 588.0f);
 }
 
 int hitTestDisplayPanel(float dipX, float dipY, bool povLodLocked) {
@@ -2369,11 +2392,30 @@ bool paintDisplayPanelSurface(HDC dc, int pxW, int pxH, UINT dpi, const DispRend
       drawMiniChip(cells[i].id, l, t, l + 143.0f, t + 27.0f, cells[i].label, cells[i].on);
     }
 
-    // 6. Footer Bar: Live Config Summary + Reset Defaults
+    // 6. Bottom Card: HUD Elements & Fullscreen Spectate HUD (5 chips)
+    drawCard(14.0f, 478.0f, 666.0f, 540.0f);
+    drawText(dispPick(v.language, L"HUD 元素与全屏观战", L"HUD ELEMENTS & FULLSCREEN", L"HUD 요소 및 전체 중계"),
+      fEyebrow, D2D1::RectF(26.0f, 485.0f, 420.0f, 504.0f), tokColor(tok.textMuted));
+    const struct HudChipSpec { int id; const wchar_t* label; bool on; } hudChips[5] = {
+      {kDispHudHealth, dispPick(v.language, L"血量", L"Health", L"체력"), v.hudShowHealth},
+      {kDispHudAmmo, dispPick(v.language, L"子弹数", L"Ammo", L"탄약"), v.hudShowAmmo},
+      {kDispHudName, dispPick(v.language, L"屏幕名", L"Name", L"이름"), v.hudShowCenterName},
+      {kDispHudKillfeed, dispPick(v.language, L"击杀信息", L"Killfeed", L"킬피드"), v.hudShowKillfeed},
+      {kDispFsBroadcast, dispPick(v.language, L"全屏观战", L"FS HUD", L"전체 중계"), v.fsBroadcastHud},
+    };
+    int hudOn = 0;
+    for (const auto& c : hudChips) if (c.on) ++hudOn;
+    drawCountPill(654.0f, 494.5f, hudOn, 5);
+    for (int i = 0; i < 5; ++i) {
+      const float l = 26.0f + static_cast<float>(i) * 127.0f;
+      drawMiniChip(hudChips[i].id, l, 505.0f, l + 120.0f, 532.0f, hudChips[i].label, hudChips[i].on);
+    }
+
+    // 7. Footer Bar: Live Config Summary + Reset Defaults
     setBr(tokColor(tok.surfaceSunken));
-    d2d.target->FillRectangle(D2D1::RectF(0.0f, 478.0f, kDispDipW, kDispDipH), br);
+    d2d.target->FillRectangle(D2D1::RectF(0.0f, 552.0f, kDispDipW, kDispDipH), br);
     setBr(tokColor(tok.borderSubtle));
-    d2d.target->DrawLine(D2D1::Point2F(0.0f, 478.5f), D2D1::Point2F(kDispDipW, 478.5f), br, 1.0f);
+    d2d.target->DrawLine(D2D1::Point2F(0.0f, 552.5f), D2D1::Point2F(kDispDipW, 552.5f), br, 1.0f);
     wchar_t summary[128]{};
     const wchar_t* aaTxt = v.aa >= 8 ? L"8× MSAA" : v.aa >= 4 ? L"4× MSAA" : v.aa >= 2 ? L"2× MSAA"
       : dispPick(v.language, L"MSAA 关", L"MSAA Off", L"MSAA 끔");
@@ -2382,9 +2424,9 @@ bool paintDisplayPanelSurface(HDC dc, int pxW, int pxH, UINT dpi, const DispRend
     std::swprintf(summary, 128, L"%d%%  ·  %s  ·  %s  ·  LOD %d  ·  %s",
       v.scalePct, aaTxt, afTxt, v.povLodLocked ? 0 : v.modelLod,
       dispPick(v.language, L"ESC 或点击外部关闭", L"ESC to close", L"ESC 닫기"));
-    drawText(summary, fSub, D2D1::RectF(18.0f, 480.0f, 560.0f, 522.0f), tokColor(tok.textMuted));
+    drawText(summary, fSub, D2D1::RectF(18.0f, 554.0f, 560.0f, 596.0f), tokColor(tok.textMuted));
 
-    const D2D1_RECT_F rstRc = D2D1::RectF(574.0f, 488.0f, 664.0f, 514.0f);
+    const D2D1_RECT_F rstRc = D2D1::RectF(574.0f, 562.0f, 664.0f, 588.0f);
     const bool rstHov = (v.hoveredId == kDispResetDefaults);
     fillRR(rstRc, 6.0f, tokColor(rstHov ? tok.surfaceSelected : tok.surfaceCard));
     strokeRR(D2D1::RectF(rstRc.left + 0.5f, rstRc.top + 0.5f, rstRc.right - 0.5f, rstRc.bottom - 0.5f),
@@ -2442,6 +2484,11 @@ void syncStateFromRender(DisplayPanelState& st, const RenderSettings& r, const P
   st.halloweenCosmetics = r.halloweenCosmetics;
   st.sky3d = r.worldSky3d;
   st.ragdolls = r.ragdolls;
+  st.hudShowHealth = r.hudShowHealth;
+  st.hudShowAmmo = r.hudShowAmmo;
+  st.hudShowCenterName = r.hudShowCenterName;
+  st.hudShowKillfeed = r.hudShowKillfeed;
+  st.fsBroadcastHud = r.fullscreenBroadcastHud;
   st.vsync = r.vsync;
   st.trajHigh = r.trajectoryQuality == RenderSettings::TrajectoryQuality::High;
   st.preset = r.preset;
@@ -2578,6 +2625,21 @@ void applyDisplayAction(HWND hwnd, DisplayPanelState& st, int id) {
   } else if (id == kDispRagdolls) {
     render.ragdolls = !render.ragdolls;
     updated.ragdollsGiven = true;
+  } else if (id == kDispHudHealth) {
+    render.hudShowHealth = !render.hudShowHealth;
+    updated.hudShowHealthGiven = true;
+  } else if (id == kDispHudAmmo) {
+    render.hudShowAmmo = !render.hudShowAmmo;
+    updated.hudShowAmmoGiven = true;
+  } else if (id == kDispHudName) {
+    render.hudShowCenterName = !render.hudShowCenterName;
+    updated.hudShowCenterNameGiven = true;
+  } else if (id == kDispHudKillfeed) {
+    render.hudShowKillfeed = !render.hudShowKillfeed;
+    updated.hudShowKillfeedGiven = true;
+  } else if (id == kDispFsBroadcast) {
+    render.fullscreenBroadcastHud = !render.fullscreenBroadcastHud;
+    updated.fullscreenBroadcastHudGiven = true;
   } else if (id == kDispResetDefaults) {
     if (st.deathViewMode) *st.deathViewMode = 1;
     if (st.stackDamage) *st.stackDamage = true;
@@ -2601,6 +2663,11 @@ void applyDisplayAction(HWND hwnd, DisplayPanelState& st, int id) {
     render.halloweenCosmetics = true;
     render.worldSky3d = true;
     render.ragdolls = true;
+    render.hudShowHealth = true;
+    render.hudShowAmmo = true;
+    render.hudShowCenterName = true;
+    render.hudShowKillfeed = true;
+    render.fullscreenBroadcastHud = true;
     updated.features.bulletTracer = true;
     updated.features.cosmetics = true;
     updated.features.halloweenCosmetics = true;
@@ -2614,6 +2681,11 @@ void applyDisplayAction(HWND hwnd, DisplayPanelState& st, int id) {
     updated.halloweenCosmeticsGiven = true;
     updated.worldSky3dGiven = true;
     updated.ragdollsGiven = true;
+    updated.hudShowHealthGiven = true;
+    updated.hudShowAmmoGiven = true;
+    updated.hudShowCenterNameGiven = true;
+    updated.hudShowKillfeedGiven = true;
+    updated.fullscreenBroadcastHudGiven = true;
     updated.antiAliasingQualityGiven = true;
     updated.anisotropicLevelGiven = true;
     updated.modelLodGiven = true;
@@ -2751,6 +2823,11 @@ LRESULT CALLBACK displayPanelProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       v.halloweenCosmetics = st->halloweenCosmetics;
       v.sky3d = st->sky3d;
       v.ragdolls = st->ragdolls;
+      v.hudShowHealth = st->hudShowHealth;
+      v.hudShowAmmo = st->hudShowAmmo;
+      v.hudShowCenterName = st->hudShowCenterName;
+      v.hudShowKillfeed = st->hudShowKillfeed;
+      v.fsBroadcastHud = st->fsBroadcastHud;
       v.extendedTaunts = st->extendedTaunts;
       v.tauntAuto3P = st->tauntAuto3P;
       v.vsync = st->vsync;
@@ -2812,6 +2889,11 @@ bool renderWorkspaceDisplayPanelPreviewBmp(const std::wstring& outputPath,
   v.halloweenCosmetics = render.halloweenCosmetics;
   v.sky3d = render.worldSky3d;
   v.ragdolls = render.ragdolls;
+  v.hudShowHealth = render.hudShowHealth;
+  v.hudShowAmmo = render.hudShowAmmo;
+  v.hudShowCenterName = render.hudShowCenterName;
+  v.hudShowKillfeed = render.hudShowKillfeed;
+  v.fsBroadcastHud = render.fullscreenBroadcastHud;
   v.extendedTaunts = extendedTaunts;
   v.tauntAuto3P = tauntAutoThirdPerson;
   v.vsync = render.vsync;

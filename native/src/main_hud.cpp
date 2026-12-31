@@ -3352,7 +3352,11 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
   } else {
     primitives.clear();
   }
+  const auto& renderSettings = g_renderer->settings();
   if (!overviewOpen) {
+    if (!renderSettings.hudShowKillfeed) {
+      g_killfeedHitRects.clear();
+    } else {
     const auto& timeline = tf2::native::main_internal::uiShellMatchTimeline();
     ensureKillfeedIconsLoaded(timeline, g_renderer);
     static const tf2::native::MatchTimelineReport* s_kfTimelinePtr = nullptr;
@@ -3413,6 +3417,7 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
       s_kfViewport = g_hudBroadcastViewport;
     }
     appendUiShellShapes(s_kfShapesScratch, primitives);
+    }
     hudAppendCrosshair(window, primitives);
   }
   if (vitals && !overviewOpen) {
@@ -3424,7 +3429,8 @@ void hudApplyWorkspaceOverlays(HWND window, const PlaybackHudState* vitals,
       ? g_hudCrosshairViewport : g_hudBroadcastViewport;
     tf2::native::appendUiShellPlayerVitals(s_vitalsShapesScratch, viewport, *vitals,
       name.known ? name.display : std::string{}, true, g_hudThirdPerson,
-      healTarget.active ? &healTarget : nullptr);
+      healTarget.active ? &healTarget : nullptr,
+      renderSettings.hudShowHealth, renderSettings.hudShowAmmo, renderSettings.hudShowCenterName);
     appendUiShellShapes(s_vitalsShapesScratch, primitives);
   }
   if (!primitives.empty()) g_renderer->setHudPrimitives(primitives);
@@ -3723,18 +3729,20 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
   // player state -- and from the live readout's scores and clock, so the overlay
   // and the readout cannot disagree about a number. Never composed unless the
   // switch asked for it: a plain launch pays nothing and stays byte-identical.
-  const std::string_view mode = (shellFs || g_hudBroadcast)
+  const auto& liveRenderSettings = g_renderer->settings();
+  const bool wantBroadcast = shellFs ? liveRenderSettings.fullscreenBroadcastHud : g_hudBroadcast;
+  const std::string_view mode = wantBroadcast
     ? hudGameMode(states, summary, mapName) : "";
-  const auto controlPoints = (shellFs || g_hudBroadcast)
+  const auto controlPoints = wantBroadcast
     ? hudReadControlPoints(states, mapName, mode) : std::vector<tf2::native::UiShellControlPoint>{};
-  const auto payloadCarts = ((shellFs || g_hudBroadcast) && mode == "Payload")
+  const auto payloadCarts = (wantBroadcast && mode == "Payload")
     ? hudReadPayloadCarts(states, summary, serverTick, playback.tickRate)
     : std::vector<tf2::native::UiShellPayloadCart>{};
   tf2::native::BroadcastHudDraw broadcast;
   g_workspaceBroadcastPrimitives.clear();
   g_workspaceBroadcastAvoidLeft = 0.0f;
   g_broadcastHudHitRows.clear();
-  if ((g_hudBroadcast || shellFs) && !overviewOpen) {
+  if (wantBroadcast && !overviewOpen) {
     tf2::native::BroadcastHudInput broadcastInput;
     broadcastInput.fullscreenLayout = shellFs;
     broadcastInput.clientWidth = timelineClientW;
@@ -4023,6 +4031,7 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
     fsIn.clientH = timelineClientH;
     fsIn.hudVisible = true;
     fsIn.broadcastActive = overviewOpen || (broadcast.active && broadcast.visible);
+    fsIn.showKillfeed = liveRenderSettings.hudShowKillfeed;
     fsIn.playbackTick = playback.tick;
     fsIn.totalPlaybackTicks = playback.endTick;
     fsIn.tickRate = playback.tickRate;
@@ -4118,13 +4127,22 @@ void hudApplyLive(HWND window, bool evidenceRun, bool hudOff, bool hudLive,
       const auto healTarget = updateMedicHealTargetHud(target, summary, &states,
         summary.lastViewEntity > 0 ? summary.lastViewEntity : g_workspaceObservedEntity, playback.tick);
       tf2::native::appendUiShellPlayerVitals(fsOverlay.shapes, viewport, target, observedName,
-        true, g_hudThirdPerson, healTarget.active ? &healTarget : nullptr);
+        true, g_hudThirdPerson, healTarget.active ? &healTarget : nullptr,
+        liveRenderSettings.hudShowHealth, liveRenderSettings.hudShowAmmo,
+        liveRenderSettings.hudShowCenterName);
       key += "\nfullscreen-vitals:" + hudVitalsLine(target, '-') + '\n'
         + (target.uberKnown ? std::to_string(static_cast<int>(std::lround(target.uberCharge * 100.0f))) : "-")
         + (healTarget.active ? (":ht" + std::to_string(healTarget.targetEntity) + ":"
             + std::to_string(healTarget.targetHealth) + ":"
             + std::to_string(static_cast<int>(healTarget.fadeAlpha * 100.0f))) : "")
-        + (g_hudThirdPerson ? ":3p" : ":1p") + '\n'
+        + (g_hudThirdPerson ? ":3p" : ":1p")
+        + ":hv" + std::to_string(
+          (liveRenderSettings.hudShowHealth ? 1 : 0)
+          | (liveRenderSettings.hudShowAmmo ? 2 : 0)
+          | (liveRenderSettings.hudShowCenterName ? 4 : 0)
+          | (liveRenderSettings.hudShowKillfeed ? 8 : 0)
+          | (liveRenderSettings.fullscreenBroadcastHud ? 16 : 0))
+        + '\n'
         + observedName + '\n' + playerDetails;
     }
     key += ':' + std::to_string(viewport.right - viewport.left);

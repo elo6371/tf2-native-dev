@@ -78,6 +78,11 @@ struct PersistentSettings {
   bool ragdollsGiven = false;
   bool explosionEffectsGiven = false;
   bool stickyBlastRadiusGiven = false;
+  bool hudShowHealthGiven = false;
+  bool hudShowAmmoGiven = false;
+  bool hudShowCenterNameGiven = false;
+  bool hudShowKillfeedGiven = false;
+  bool fullscreenBroadcastHudGiven = false;
   bool fpsCapGiven = false;
   std::filesystem::path tfRoot;
   // T50: the two sections this struct does NOT own but must not destroy. They

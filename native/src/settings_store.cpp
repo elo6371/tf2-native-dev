@@ -303,6 +303,16 @@ PersistentSettings loadSettings() {
   result.explosionEffectsGiven = hasKey(file, L"explosionEffects");
   result.render.stickyBlastRadius = readBool(file, L"stickyBlastRadius", false);
   result.stickyBlastRadiusGiven = hasKey(file, L"stickyBlastRadius");
+  result.render.hudShowHealth = readBool(file, L"hudShowHealth", true);
+  result.hudShowHealthGiven = hasKey(file, L"hudShowHealth");
+  result.render.hudShowAmmo = readBool(file, L"hudShowAmmo", true);
+  result.hudShowAmmoGiven = hasKey(file, L"hudShowAmmo");
+  result.render.hudShowCenterName = readBool(file, L"hudShowCenterName", true);
+  result.hudShowCenterNameGiven = hasKey(file, L"hudShowCenterName");
+  result.render.hudShowKillfeed = readBool(file, L"hudShowKillfeed", true);
+  result.hudShowKillfeedGiven = hasKey(file, L"hudShowKillfeed");
+  result.render.fullscreenBroadcastHud = readBool(file, L"fullscreenBroadcastHud", true);
+  result.fullscreenBroadcastHudGiven = hasKey(file, L"fullscreenBroadcastHud");
   result.render.workspaceFollowOnlyKills = readBool(file, L"workspaceFollowOnlyKills", true);
   result.render.showDamageNumbers = readBool(file, L"showDamageNumbers", true);
   result.render.burningVignette = readBool(file, L"burningVignette", true);
@@ -502,6 +512,16 @@ bool saveSettings(const PersistentSettings& settings) {
           && !writeBool(temporary, L"explosionEffects", render.explosionEffects))
       || ((settings.stickyBlastRadiusGiven || hasKey(file, L"stickyBlastRadius"))
           && !writeBool(temporary, L"stickyBlastRadius", render.stickyBlastRadius))
+      || ((settings.hudShowHealthGiven || hasKey(file, L"hudShowHealth"))
+          && !writeBool(temporary, L"hudShowHealth", render.hudShowHealth))
+      || ((settings.hudShowAmmoGiven || hasKey(file, L"hudShowAmmo"))
+          && !writeBool(temporary, L"hudShowAmmo", render.hudShowAmmo))
+      || ((settings.hudShowCenterNameGiven || hasKey(file, L"hudShowCenterName"))
+          && !writeBool(temporary, L"hudShowCenterName", render.hudShowCenterName))
+      || ((settings.hudShowKillfeedGiven || hasKey(file, L"hudShowKillfeed"))
+          && !writeBool(temporary, L"hudShowKillfeed", render.hudShowKillfeed))
+      || ((settings.fullscreenBroadcastHudGiven || hasKey(file, L"fullscreenBroadcastHud"))
+          && !writeBool(temporary, L"fullscreenBroadcastHud", render.fullscreenBroadcastHud))
       // T52: the overlay's two keys, written here so there is ONE ini writer. A
       // second writer racing this one is how a settings file ends up with half of
       // one round's keys.
