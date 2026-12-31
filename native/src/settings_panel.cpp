@@ -1039,6 +1039,48 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     }
     InvalidateRect(dialog, nullptr, FALSE);
   };
+  const auto applyMasterVolume = [&](UINT rawPercent, bool persist, bool syncControls) {
+    if (!editor->ui) return;
+    const UINT clamped = (std::min)(rawPercent, 100u);
+    if (clamped > 0 && editor->ui->muted()) editor->ui->toggleMute();
+    editor->ui->setVolume(static_cast<float>(clamped) / 100.0f);
+    if (persist) editor->ui->saveSettings();
+    if (syncControls) {
+      SetDlgItemInt(dialog, kWorkspaceVolume, clamped, FALSE);
+      SendDlgItemMessageW(dialog, kWorkspaceVolumeSlider, TBM_SETPOS, TRUE, clamped);
+      if (const HWND s = GetDlgItem(dialog, kWorkspaceVolumeSlider)) {
+        InvalidateRect(s, nullptr, FALSE);
+      }
+    }
+  };
+  const auto applyHitFeedbackVolume = [&](UINT rawPercent, bool persist, bool syncControls) {
+    const UINT clamped = (std::min)(rawPercent, 100u);
+    if (persist) {
+      if (WritePrivateProfileStringW(L"audio", L"hitFeedbackVolume",
+          std::to_wstring(clamped).c_str(), settingsPath().c_str())) {
+        hitFeedbackVolumePreference() = clamped;
+      }
+    } else {
+      hitFeedbackVolumePreference() = clamped;
+    }
+    if (syncControls) {
+      SetDlgItemInt(dialog, kHitFeedbackVolume, hitFeedbackVolumePreference(), FALSE);
+      SendDlgItemMessageW(dialog, kHitFeedbackVolumeSlider, TBM_SETPOS, TRUE, hitFeedbackVolumePreference());
+      if (const HWND s = GetDlgItem(dialog, kHitFeedbackVolumeSlider)) {
+        InvalidateRect(s, nullptr, FALSE);
+      }
+    }
+  };
+  const auto commitPendingAudioEdits = [&]() {
+    if (editor->ui) {
+      BOOL valid = FALSE;
+      const UINT volume = GetDlgItemInt(dialog, kWorkspaceVolume, &valid, FALSE);
+      if (valid) applyMasterVolume(volume, true, false);
+    }
+    BOOL validHit = FALSE;
+    const UINT hitPct = GetDlgItemInt(dialog, kHitFeedbackVolume, &validHit, FALSE);
+    if (validHit) applyHitFeedbackVolume(hitPct, true, false);
+  };
   const auto populateShortcuts = [&](LRESULT selected) {
     const HWND list = GetDlgItem(dialog, kShortcutActions);
     const LRESULT top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
@@ -1282,19 +1324,40 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
         && id != kWorkspaceVolumeSlider && id != kHitFeedbackVolumeSlider)) break;
     const auto* draw = reinterpret_cast<const NMCUSTOMDRAW*>(lp);
     if (draw->dwDrawStage != CDDS_PREPAINT) break;
-    RECT bounds{}, thumb{};
+    RECT bounds{};
     GetClientRect(hdr->hwndFrom, &bounds);
-    SendMessageW(hdr->hwndFrom, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
-    paintSettingsRect(draw->hdc, bounds, settingsPanel());
-    const LONG mid = (bounds.top + bounds.bottom) / 2;
+    const int w = bounds.right - bounds.left;
+    const int h = bounds.bottom - bounds.top;
+    if (w <= 0 || h <= 0) return CDRF_SKIPDEFAULT;
+    // Derive thumb position from TBM_GETPOS and double-buffer the draw so
+    // dragging never flickers or leaves a detached thumb tick artifact.
+    const int minPos = static_cast<int>(SendMessageW(hdr->hwndFrom, TBM_GETRANGEMIN, 0, 0));
+    const int maxPos = static_cast<int>(SendMessageW(hdr->hwndFrom, TBM_GETRANGEMAX, 0, 0));
+    const int curPos = static_cast<int>(SendMessageW(hdr->hwndFrom, TBM_GETPOS, 0, 0));
+    const LONG mid = h / 2;
     const LONG trackL = px(8);
-    const LONG trackR = bounds.right - px(8);
-    const LONG position = std::clamp((thumb.left + thumb.right) / 2, trackL, trackR);
-    paintRoundedRect(draw->hdc, RECT{trackL, mid - px(3), trackR, mid + px(3)}, px(6), settingsLine(), settingsLine());
+    const LONG trackR = w - px(8);
+    const double frac = (maxPos > minPos)
+      ? std::clamp(static_cast<double>(curPos - minPos) / static_cast<double>(maxPos - minPos), 0.0, 1.0)
+      : 0.0;
+    const LONG position = trackL + static_cast<LONG>(std::lround(frac * static_cast<double>(trackR - trackL)));
+    HDC memDc = CreateCompatibleDC(draw->hdc);
+    HBITMAP memBmp = memDc ? CreateCompatibleBitmap(draw->hdc, w, h) : nullptr;
+    HGDIOBJ oldBmp = (memDc && memBmp) ? SelectObject(memDc, memBmp) : nullptr;
+    HDC target = oldBmp ? memDc : draw->hdc;
+    RECT local{0, 0, w, h};
+    paintSettingsRect(target, local, settingsPanel());
+    paintRoundedRect(target, RECT{trackL, mid - px(3), trackR, mid + px(3)}, px(6), settingsLine(), settingsLine());
     if (position > trackL + px(2)) {
-      paintRoundedRect(draw->hdc, RECT{trackL, mid - px(3), position, mid + px(3)}, px(6), settingsAccent(), settingsAccent());
+      paintRoundedRect(target, RECT{trackL, mid - px(3), position, mid + px(3)}, px(6), settingsAccent(), settingsAccent());
     }
-    paintRoundedRect(draw->hdc, RECT{position - px(7), mid - px(7), position + px(7), mid + px(7)}, px(14), settingsText(), settingsAccent());
+    paintRoundedRect(target, RECT{position - px(7), mid - px(7), position + px(7), mid + px(7)}, px(14), settingsText(), settingsAccent());
+    if (oldBmp) {
+      BitBlt(draw->hdc, 0, 0, w, h, memDc, 0, 0, SRCCOPY);
+      SelectObject(memDc, oldBmp);
+    }
+    if (memBmp) DeleteObject(memBmp);
+    if (memDc) DeleteDC(memDc);
     return CDRF_SKIPDEFAULT;
   }
   case WM_HSCROLL: {
@@ -1306,11 +1369,16 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       : sliderId == kHitFeedbackVolumeSlider ? kHitFeedbackVolume : 0;
     if (!editId) break;
     const UINT value = static_cast<UINT>(SendMessageW(slider, TBM_GETPOS, 0, 0));
+    const WORD code = LOWORD(wp);
+    const bool persist = code != TB_THUMBTRACK;
     SetDlgItemInt(dialog, editId, value, FALSE);
-    if (LOWORD(wp) == TB_ENDTRACK || LOWORD(wp) == TB_THUMBPOSITION) {
-      const WPARAM command = editId == kWorkspaceScale
-        ? MAKEWPARAM(kWorkspaceReset, BN_CLICKED) : MAKEWPARAM(editId, EN_KILLFOCUS);
-      SendMessageW(dialog, WM_COMMAND, command, 0);
+    InvalidateRect(slider, nullptr, FALSE);
+    if (sliderId == kWorkspaceVolumeSlider) {
+      applyMasterVolume(value, persist, false);
+    } else if (sliderId == kHitFeedbackVolumeSlider) {
+      applyHitFeedbackVolume(value, persist, false);
+    } else if (code == TB_ENDTRACK || code == TB_THUMBPOSITION) {
+      SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(kWorkspaceReset, BN_CLICKED), 0);
     }
     return 0;
   }
@@ -1479,23 +1547,15 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     }
     if (LOWORD(wp) == kHitFeedbackVolume && HIWORD(wp) == EN_KILLFOCUS) {
       BOOL valid = FALSE;
-      const UINT percent = (std::min)(GetDlgItemInt(dialog, kHitFeedbackVolume, &valid, FALSE), 100u);
-      if (valid && WritePrivateProfileStringW(L"audio", L"hitFeedbackVolume",
-          std::to_wstring(percent).c_str(), settingsPath().c_str())) {
-        hitFeedbackVolumePreference() = percent;
-      }
-      SetDlgItemInt(dialog, kHitFeedbackVolume, hitFeedbackVolumePreference(), FALSE);
-      SendDlgItemMessageW(dialog, kHitFeedbackVolumeSlider, TBM_SETPOS, TRUE, hitFeedbackVolumePreference());
+      const UINT percent = GetDlgItemInt(dialog, kHitFeedbackVolume, &valid, FALSE);
+      applyHitFeedbackVolume(valid ? percent : hitFeedbackVolumePreference(), valid != FALSE, true);
       return 0;
     }
     if (LOWORD(wp) == kWorkspaceVolume && HIWORD(wp) == EN_KILLFOCUS && editor->ui) {
       BOOL valid = FALSE;
       const UINT volume = GetDlgItemInt(dialog, kWorkspaceVolume, &valid, FALSE);
-      if (valid) editor->ui->setVolume((std::min)(volume, 100u) / 100.0f);
-      SetDlgItemInt(dialog, kWorkspaceVolume,
-        static_cast<UINT>(editor->ui->volume() * 100.0f + 0.5f), FALSE);
-      SendDlgItemMessageW(dialog, kWorkspaceVolumeSlider, TBM_SETPOS, TRUE,
-        static_cast<int>(editor->ui->volume() * 100.0f + 0.5f));
+      const UINT fallback = static_cast<UINT>(editor->ui->volume() * 100.0f + 0.5f);
+      applyMasterVolume(valid ? volume : fallback, valid != FALSE, true);
       return 0;
     }
     if (const int id = LOWORD(wp);
@@ -1663,7 +1723,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
       }
       return 0;
     }
-    if (LOWORD(wp) == IDCANCEL) { DestroyWindow(dialog); return 0; }
+    if (LOWORD(wp) == IDCANCEL) { SendMessageW(dialog, WM_CLOSE, 0, 0); return 0; }
     if (LOWORD(wp) == kFullscreenMinimap && HIWORD(wp) == BN_CLICKED) {
       const auto toggleIndex = workspaceToggleIndex(kFullscreenMinimap);
       const bool enabled = !editor->toggleValues[toggleIndex];
@@ -1738,6 +1798,7 @@ LRESULT CALLBACK shortcutEditorProc(HWND dialog, UINT message, WPARAM wp, LPARAM
     editor->font = nullptr;
     return 0;
   case WM_CLOSE:
+    commitPendingAudioEdits();
     DestroyWindow(dialog);
     return 0;
   default:
@@ -1828,7 +1889,7 @@ bool openShortcutSettings(HWND owner, KeyBindTable& display, KeyBindTable& camer
         }
       }
       if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
-        DestroyWindow(dialog);
+        SendMessageW(dialog, WM_CLOSE, 0, 0);
         continue;
       }
       if (IsDialogMessageW(dialog, &msg)) continue;

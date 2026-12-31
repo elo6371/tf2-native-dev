@@ -164,7 +164,9 @@
     // value instead of the one it started with. Printed only when it moves, so a
     // steady-state run does not pay one trace line per frame.
     if (g_nativeUi) {
-      const float masterVolume = g_nativeUi->muted() ? 0.0f : g_nativeUi->volume();
+      constexpr float kPlaybackGainMinus10Db = 0.31622777f; // 10^(-10/20)
+      const float masterVolume = g_nativeUi->muted()
+        ? 0.0f : (g_nativeUi->volume() * kPlaybackGainMinus10Db);
       if (masterVolume != soundScheduler.masterVolume()) {
         soundScheduler.setMasterVolume(masterVolume);
         traceFmt("audio: master applied volume=%.2f muted=%d",
