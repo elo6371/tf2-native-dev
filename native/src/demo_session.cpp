@@ -853,7 +853,10 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
         publishInputs();
         const auto path = cachePath();
         QuickAnalysisCache quickCache;
-        if (!path.empty() && readQuickAnalysisCache(path, quickCache)) {
+        if (!path.empty() && readQuickAnalysisCache(path, quickCache)
+            && (!quickCache.matchStats.valid
+                || quickCache.matchStats.damageRecorded
+                || quickCache.matchStats.healingRecorded)) {
           nativeUi.setMotionAnalysis(quickCache.motionAnalysis);
           g_analysisResultRows = tf2::native::buildResultRows(quickCache.motionAnalysis);
           nativeUi.setIntegritySummary(quickCache.integrity);
@@ -1435,7 +1438,8 @@ DemoSessionStatus openDemoSession(DemoSession& session, const DemoSessionRequest
       }
       if (!fastAnalysisOnly) {
       if (request.archiveEntityStatesOnDisk && request.retainArchivedEntityDeltas) {
-        if (!session.cachedMatchStats.valid) {
+        if (!session.cachedMatchStats.valid || !session.cachedMatchStats.damageRecorded
+            || !session.cachedMatchStats.healingRecorded || !session.cachedMatchStats.ubersRecorded) {
           session.cachedMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
         }
         if (session.cachedMatchStats.valid) {
@@ -1552,7 +1556,8 @@ DemoSessionStatus upgradeDemoSessionForPlayback(DemoSession& session, const Demo
     if (request.entityInterp) demoNetworkSummary.entityTransformSamples.shrink_to_fit();
     if (request.archiveEntityStatesOnDisk) (void)tf2::native::spillLiveEntityCheckpoints(demoNetworkSummary);
     if (request.archiveEntityStatesOnDisk && request.retainArchivedEntityDeltas) {
-      if (!session.cachedMatchStats.valid) {
+      if (!session.cachedMatchStats.valid || !session.cachedMatchStats.damageRecorded
+          || !session.cachedMatchStats.healingRecorded || !session.cachedMatchStats.ubersRecorded) {
         session.cachedMatchStats = tf2::native::buildDemoMatchStats(demoNetworkSummary);
       }
       if (session.cachedMatchStats.valid) {

@@ -475,6 +475,15 @@ void ensureSendTableWatchMasks(const SendTableSchema& table) {
         || name == "m_hActiveWeapon") {
       mask |= kPropWatchAnalysisAux;
     }
+    if (table.name == "DT_TFPlayerResource"
+        && (name == "m_iDamage" || name == "m_iHealing"
+            || prop.ownerTable == "m_iDamage" || prop.ownerTable == "m_iHealing"
+            || prop.fullName.rfind("m_iDamage.", 0) == 0
+            || prop.fullName.rfind("m_iHealing.", 0) == 0
+            || prop.fullName.find(".m_iDamage.") != std::string::npos
+            || prop.fullName.find(".m_iHealing.") != std::string::npos)) {
+      mask |= kPropWatchAnalysisAux;
+    }
     if (idx <= static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max())) {
       const auto i16 = static_cast<std::int16_t>(idx);
       if (mask & kPropWatchPlayerStance) table.stancePropIndices.push_back(i16);

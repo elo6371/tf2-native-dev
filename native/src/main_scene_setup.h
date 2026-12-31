@@ -400,9 +400,6 @@
             && resource.wav.valid && tf2::native::wavPcmIsPlayable(resource.wav)) {
           auto wavPtr = std::make_shared<tf2::native::WavPcmData>(std::move(resource.wav));
           wavPtr->stereoFloatCache = tf2::native::buildStereoFloatSamples(*wavPtr);
-          if (wavPtr->stereoFloatCache && !wavPtr->stereoFloatCache->empty()) {
-            std::vector<std::uint8_t>{}.swap(wavPtr->pcm);
-          }
           const std::size_t entryBytes = wavPtr->pcm.size()
             + (wavPtr->stereoFloatCache ? wavPtr->stereoFloatCache->size() * sizeof(float) : 0u);
           {

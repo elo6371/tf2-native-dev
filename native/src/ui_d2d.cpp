@@ -3863,7 +3863,11 @@ struct D2dShellRuntime::Impl {
       return std::wstring(base) + (matchStatsSortDesc ? L"\u25bc" : L"\u25b2");
     };
     std::array<DemoMatchPlayerStats, 2> totals{};
+    bool hasDamageTaken = false;
+    bool hasHealingReceived = false;
     for (const auto& player : stats.players) {
+      if (player.damageTaken > 0) hasDamageTaken = true;
+      if (player.healingReceived > 0) hasHealingReceived = true;
       if (player.team == 2 || player.team == 3) {
         auto& total = totals[player.team - 2];
         total.kills += player.kills;
@@ -3941,11 +3945,12 @@ struct D2dShellRuntime::Impl {
         std::to_wstring(player.kills), std::to_wstring(player.assists), std::to_wstring(player.deaths),
         number(stats.damageRecorded, player.damage), perMinute(player.damage),
         ratio(player.kills + player.assists, player.deaths), ratio(player.kills, player.deaths),
-        number(stats.damageRecorded, player.damageTaken), perMinute(player.damageTaken),
+        number(stats.damageRecorded && hasDamageTaken, player.damageTaken),
+        hasDamageTaken ? perMinute(player.damageTaken) : L"—",
         number(stats.pickupsRecorded, player.healthPacks),
         number(stats.customKillsRecorded, player.backstabs),
         number(stats.customKillsRecorded, player.headshots),
-        number(stats.healingRecorded, player.healingReceived),
+        number(stats.healingRecorded && hasHealingReceived, player.healingReceived),
         accText, number(stats.capturesRecorded, player.captures)}, playerWidths, false, teamColor(player.team), 1, &player);
       const UiRectF pRect = currentRowRect(playerRowIdx);
       if (pRect.valid()) {

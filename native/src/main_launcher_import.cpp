@@ -138,6 +138,9 @@ bool runLauncherImport(HWND window, LauncherSurface& surface, D2dShellRuntime& r
           state.load = LauncherLoad::ChooseDemo;
           continue;
         }
+        if (state.analyzeMatch && session.cachedMatchStats.valid) {
+          state.matchStats = session.cachedMatchStats;
+        }
         state.progress = 100;
       }
       return surface.pump(window, runtime, true) && IsWindow(window) != FALSE;
